@@ -65,7 +65,7 @@ jobs:
             src-tauri/target/release/bundle/msi/*.msi
 
   build-android:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -83,12 +83,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK & SDK
+      - name: Configure preinstalled Android SDK & NDK
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$SDK_DIR"/ndk/* | sort -V | tail -n 1)}"
+          BUILD_TOOLS_DIR="$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$BUILD_TOOLS_DIR" >> "$GITHUB_ENV"
+          echo "SDK=$SDK_DIR | NDK=$NDK_DIR | BUILD_TOOLS=$BUILD_TOOLS_DIR"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -103,22 +107,14 @@ jobs:
         run: node scripts/fetch-binaries.mjs --platform android-arm64
 
       - name: Initialize & patch Android project
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
         run: |
           pnpm tauri android init --ci
           node scripts/patch-android.mjs
 
       - name: Build Android APK (aarch64)
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
         run: pnpm tauri android build --apk --target aarch64
 
       - name: Sign Android APK for direct install
-        env:
-          BUILD_TOOLS: ${{ env.ANDROID_SDK_ROOT }}/build-tools/35.0.0
         run: |
           mkdir -p signed-apk
           APK="$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)"
@@ -128,8 +124,8 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass fluxconv123 -keypass fluxconv123 \
               -dname "CN=FluxConv, OU=OpenSource, O=FluxConv, C=CN"
-            "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" aligned.apk
-            "$BUILD_TOOLS/apksigner" sign --ks release.keystore \
+            "$ANDROID_BUILD_TOOLS/zipalign" -f -p 4 "$APK" aligned.apk
+            "$ANDROID_BUILD_TOOLS/apksigner" sign --ks release.keystore \
               --ks-key-alias fluxconv --ks-pass pass:fluxconv123 --key-pass pass:fluxconv123 \
               --out signed-apk/FluxConv-android-arm64.apk aligned.apk
           else
@@ -143,7 +139,7 @@ jobs:
           path: signed-apk/*.apk
 
   publish-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.build-desktop.result == 'success' || needs.build-android.result == 'success')
     needs: [build-desktop, build-android]
     runs-on: ubuntu-latest
     steps:

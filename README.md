@@ -1,53 +1,97 @@
 # FluxConv
 
-基于 **Tauri 2 + Rust + FFmpeg + Pdfium** 的轻量级跨平台全能格式转换工具，面向 **Windows / Linux / Android** 三端设计，专注于**可视化调参 + 达芬奇省空间转码预设 + 零冗余功能**。
+一款基于 **Tauri 2 + Rust + FFmpeg + Pdfium** 的轻量级跨平台全能格式转换工具，支持 **Linux / Windows / Android** 三端，专注**可视化参数调校**与**离线本地批量转换**。
+
+## 下载使用
+
+前往本仓库的 **[Releases](https://github.com/LLKAsBC/FluxConv/releases)** 页面下载对应平台安装包（均已内置完整版 FFmpeg 与 Pdfium，开箱即用）：
+
+| 平台 | 安装包 | 说明 |
+| :--- | :--- | :--- |
+| **Linux (x64)** | `FluxConv_*_amd64.AppImage` | 免安装，`chmod +x` 后直接运行 |
+| **Windows (x64)** | `FluxConv_*_x64-setup.exe` | NSIS 安装包 |
+| **Android (arm64)** | `FluxConv_*_android-arm64.apk` | 适用于 `arm64-v8a` 设备，已签名直装 |
+
+---
 
 ## 核心特性
 
-1. **音视频 & 字幕（内置完整版 FFmpeg）**
-   - **达芬奇 Linux 专区预设**：支持**独立选择视频预设 + 音频预设**，解决 `DNxHR SQ` 体积暴涨 10× 的痛点：
-     - `DNxHR LB`（流畅帧内剪辑，比 SQ 省约 65% 硬盘）
-     - `AV1 (SVT-AV1)` / `VP9` / `MPEG-4`（极致省空间，体积接近原 MP4）
-     - `视频直通 copy`（原视频可读、仅修 AAC 音轨时秒转）
-     - 音频预设：`FLAC 无损压缩`（比 PCM 省约 50%）、`PCM 16/24-bit`、`MP3 320k`
-   - 支持**用户自定义预设**保存、删除、JSON 导入/导出。
-   - 实时 `ffprobe` 媒体流探测、等效 FFmpeg 命令行预览、自动检测可用 GPU 硬件编码器（NVENC / VAAPI / QSV / AMF）、实时进度条与随时取消。
-   - 支持字幕批量互转（`SRT ↔ ASS ↔ VTT`）以及 GIF / WebP 动图生成。
-2. **图片 & SVG（纯 Rust `image` + `resvg`）**
-   - `PNG / JPG / WebP / AVIF / BMP / TIFF / ICO / GIF` 互转与压缩缩放、`SVG → 位图` 任意倍率渲染。
-3. **PDF 工具箱（`pdfium-render` + `lopdf`）**
-   - **PDF 转图片**（基于内置 Pdfium，支持页码范围、72–300 DPI、PNG/JPG/WebP）
-   - **多图合 PDF**（自适应/A4/Letter、页边距与画质调节）
-   - **PDF 合并** & **按页/按范围拆分**
-4. **文本 & 数据（纯 Rust）**
-   - `Markdown ↔ HTML`、`JSON ↔ YAML ↔ TOML ↔ CSV`，支持双栏实时编辑与批量文件转换。
+### 1. 音视频 & 字幕（FFmpeg）
+* **独立选择「视频预设」+「音频预设」+「封装格式」**，提供方案预设下拉管理，支持自定义预设的保存、删除与 JSON 导入/导出。
+* **内置 Linux 达芬奇（DaVinci Resolve 免费版）兼容与省空间转码方案**：
 
-## 本地开发与构建
+| 达芬奇方案 | 视频 + 音频 + 容器 | 预估体积（相对原 MP4） | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| **轻量剪辑（默认）** | `DNxHR LB` + `PCM 16-bit` (`.mov`) | 约 2.5~3.5×（比 SQ 省约 65%） | 帧内编码拖动丝滑，日常剪辑推荐 |
+| **极省硬盘** | `AV1 (SVT-AV1)` + `FLAC` (`.mkv`) | 约 0.6~1.0× | 硬盘紧张、Resolve 19+ 兼容 |
+| **省空间平衡** | `VP9` + `FLAC` (`.mkv`) / `MPEG-4` + `PCM` (`.mov`) | 约 1.0~2.5× | 兼顾体积与兼容性 |
+| **经典标准 / 精修** | `DNxHR SQ / HQ / HQX` + `PCM` (`.mov`) | 约 8~20× | 专业调色与高质量母带 |
+| **仅修音频** | 视频直通 `copy` + `PCM 16-bit` (`.mkv`) | ≈ 1.0× | 原视频可读、仅 AAC 无声时秒转 |
 
-### 1. 拉取内置最新完整版 FFmpeg 与 Pdfium
+* **可视化调参**：CRF/QP 画质、码率、分辨率、帧率、像素格式、采样率、自动检测可用 GPU 硬件编码器（NVENC / VAAPI / QSV / AMF）、同名文件处理（跳过 / 覆盖 / 自动重命名）、实时预览等效 FFmpeg 命令、实时进度与随时取消。
+* **字幕与动图**：`SRT ↔ ASS ↔ VTT` 字幕互转、调色板优化 GIF 动图、WebP 动图。
+* **媒体信息探测**：自动调用系统 `ffprobe` 或内置 `ffmpeg` 探测时长、编码、分辨率、帧率与音轨信息。
+
+### 2. 图片 & SVG（纯 Rust `image` + `resvg`）
+* `PNG / JPG / WebP / AVIF / BMP / TIFF / ICO / GIF` 批量互转、画质压缩与等比缩放。
+* `SVG` 矢量图自定义倍率光栅化导出位图。
+
+### 3. PDF 工具箱（`pdfium-render` + `lopdf`）
+* **PDF 转图片**：基于内置 Pdfium 高精度渲染，支持页码范围（如 `1-3, 5`）、96–300 DPI、PNG/JPG/WebP 导出。
+* **多图合 PDF**：支持拖拽排序、自适应比例 / A4 / Letter、页边距与压缩画质调节。
+* **PDF 合并 & 拆分**：多文件按序合并、逐页拆分或提取指定页码范围。
+
+### 4. 文本 & 数据（纯 Rust）
+* `Markdown ↔ HTML`（可选完整自适应网页样式）。
+* `JSON ↔ YAML ↔ TOML ↔ CSV` 互转与格式化，支持双栏实时编辑及批量文件处理。
+
+---
+
+## 从源码构建
+
+### 环境要求
+* [Node.js](https://nodejs.org/) 20+ 与 [pnpm](https://pnpm.io/)
+* [Rust](https://www.rust-lang.org/) 工具链
+* Tauri 2 对应平台系统依赖（见 [Tauri 官方前置要求](https://v2.tauri.app/start/prerequisites/)）
+
+### 1. 安装依赖并拉取内置 FFmpeg 与 Pdfium
+源码仓库不包含大体积第三方二进制文件，开发或打包前需执行拉取脚本：
+
 ```bash
 pnpm install
-node scripts/fetch-binaries.mjs            # 自动匹配当前平台 (linux-x64 / win-x64)
-# 或指定平台:
+
+# 自动拉取当前平台最新完整版 FFmpeg 与 Pdfium（支持 linux-x64 / win-x64 / android-arm64）
+node scripts/fetch-binaries.mjs
+```
+
+### 2. 本地开发与打包
+
+```bash
+# 桌面端开发热重载
+pnpm tauri dev
+
+# 桌面端构建发布包（自动内嵌 FFmpeg 与 Pdfium）
+pnpm tauri build
+```
+
+#### Android 构建（arm64-v8a）
+需配置 `JAVA_HOME`、`ANDROID_HOME`、`NDK_HOME` 并安装 `aarch64-linux-android` Rust target：
+
+```bash
 node scripts/fetch-binaries.mjs --platform android-arm64
+pnpm tauri android init --ci
+node scripts/patch-android.mjs
+pnpm tauri android build --apk --target aarch64
 ```
 
-### 2. 开发运行（Linux Bazzite / 不可变系统已配置 `tauri-dev` 容器）
-```bash
-./scripts/dev-linux.sh
-```
+*(项目 `scripts/` 目录下亦提供 `dev-linux.sh`、`build-linux.sh`、`build-windows.sh`、`build-android.sh` 辅助脚本，供不可变 Linux 发行版在 `distrobox` 中一键构建。)*
 
-### 3. 打包发布包（内嵌完整版 FFmpeg 9.1 + Pdfium）
-```bash
-./scripts/build-linux.sh              # 生成完整安装包
-./scripts/build-linux.sh --no-bundle  # 仅编译优化后的轻量二进制
-```
+---
 
-### 4. 三端自动构建与 GitHub 发布
-推送代码到 GitHub 后（源码仓库不含大体积二进制），打一个版本标签（例如 `git tag v0.1.0 && git push --tags`），`.github/workflows/release.yml` 将自动拉取最新 FFmpeg 与 Pdfium 并构建 Windows / Linux / Android 三端安装包。
+## 开源协议与第三方声明
 
-## 开源协议
+本项目遵循 **GNU General Public License v3.0 ([LICENSE](./LICENSE))** 开源协议。
 
-本项目采用 **GNU General Public License v3.0 (GPL-3.0)** 开源，内置第三方组件说明：
-- **FFmpeg**（GPL-3.0 / LGPL）：源码见 https://ffmpeg.org/
-- **PDFium**（Apache-2.0 / BSD）：源码见 https://pdfium.googlesource.com/pdfium/
+发布包内嵌的第三方组件：
+* **FFmpeg**（GPL-3.0 / LGPL）：https://ffmpeg.org/
+* **PDFium**（Apache-2.0 / BSD）：https://pdfium.googlesource.com/pdfium/

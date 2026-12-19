@@ -105,6 +105,12 @@ function findFileRecursive(dir, predicate) {
 
 function extractArchive(archivePath, extractDir) {
   fs.mkdirSync(extractDir, { recursive: true });
+  const winTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+  if (process.platform === "win32" && fs.existsSync(winTar)) {
+    // Windows 内置 bsdtar 原生支持 .zip / .tgz / .tar.gz / .tar.xz 且不会把盘符 C: 误判为远程主机
+    execFileSync(winTar, ["-xf", archivePath, "-C", extractDir], { stdio: "inherit" });
+    return;
+  }
   if (archivePath.endsWith(".tar.xz")) {
     execFileSync("tar", ["-xJf", archivePath, "-C", extractDir], { stdio: "inherit" });
   } else if (archivePath.endsWith(".tgz") || archivePath.endsWith(".tar.gz")) {

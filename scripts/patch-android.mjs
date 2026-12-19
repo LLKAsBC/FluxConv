@@ -19,13 +19,17 @@ if (!fs.existsSync(ANDROID_DIR)) {
   process.exit(1);
 }
 
-const manifestPath = path.join(ANDROID_DIR, "app", "src", "main", "AndroidManifest.xml");
-if (fs.existsSync(manifestPath)) {
-  let xml = fs.readFileSync(manifestPath, "utf8");
-  if (!xml.includes("extractNativeLibs")) {
-    xml = xml.replace("<application", '<application\n        android:extractNativeLibs="true"');
-    fs.writeFileSync(manifestPath, xml, "utf8");
-    console.log('✓ 已写入 android:extractNativeLibs="true"');
+// 1. Patch app/build.gradle.kts to enable useLegacyPackaging (extracts jniLibs/libffmpeg.so for execution on Android 10+)
+const gradlePath = path.join(ANDROID_DIR, "app", "build.gradle.kts");
+if (fs.existsSync(gradlePath)) {
+  let kts = fs.readFileSync(gradlePath, "utf8");
+  if (!kts.includes("useLegacyPackaging")) {
+    kts = kts.replace(
+      /buildFeatures\s*\{\s*buildConfig\s*=\s*true\s*\}/,
+      `buildFeatures {\n        buildConfig = true\n    }\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }`
+    );
+    fs.writeFileSync(gradlePath, kts, "utf8");
+    console.log("✓ 已在 build.gradle.kts 中启用 jniLibs.useLegacyPackaging = true");
   }
 }
 
@@ -46,8 +50,16 @@ const mainActivity = findMainActivity(path.join(ANDROID_DIR, "app", "src", "main
 if (mainActivity) {
   let kt = fs.readFileSync(mainActivity, "utf8");
   if (!kt.includes("FLUXCONV_NATIVE_LIB_DIR")) {
-    const imports = "import android.os.Bundle\nimport android.system.Os\n";
-    kt = kt.replace(/(package [^\n]+\n)/, `$1\n${imports}`);
+    let imports = "";
+    if (!kt.includes("import android.os.Bundle")) {
+      imports += "import android.os.Bundle\n";
+    }
+    if (!kt.includes("import android.system.Os")) {
+      imports += "import android.system.Os\n";
+    }
+    if (imports) {
+      kt = kt.replace(/(package [^\n]+\n)/, `$1\n${imports}`);
+    }
     if (kt.includes("override fun onCreate")) {
       kt = kt.replace(
         /super\.onCreate\(([^)]*)\)/,
