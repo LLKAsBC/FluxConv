@@ -315,9 +315,9 @@ export const QUICK_SCENE_PRESETS: QuickScenePreset[] = [
   },
   {
     id: "scene-share-mp4",
-    name: "成品压缩 · 通用 MP4",
-    badge: "全平台播放",
-    description: "H.264 (CRF 22) + AAC 192k，适合发布与分享",
+    name: "通用视频 · MP4",
+    badge: "H.264 + AAC",
+    description: "H.264 (CRF 22) + AAC 192k，全平台播放与分享通用",
     params: {
       container: "mp4",
       videoCodec: "libx264",
@@ -326,6 +326,19 @@ export const QUICK_SCENE_PRESETS: QuickScenePreset[] = [
       speedPreset: "medium",
       pixFmt: "yuv420p",
       audioBitrate: "192k",
+      audioSampleRate: 48000,
+    },
+  },
+  {
+    id: "scene-audio-mp3",
+    name: "通用音频 · MP3",
+    badge: "320k 高音质",
+    description: "剥离画面或转换音频为 320kbps MP3，手机/车机/播放器通用",
+    params: {
+      container: "mp3",
+      videoCodec: "none",
+      audioCodec: "libmp3lame",
+      audioBitrate: "320k",
       audioSampleRate: 48000,
     },
   },

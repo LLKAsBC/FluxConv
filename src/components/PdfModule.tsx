@@ -15,8 +15,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, openOutputPath, pickFiles, pickFolder, pickSaveFile } from "../lib/tauri";
+import { androidBridge, api, openOutputPath, pickFiles, pickFolder, pickSaveFile } from "../lib/tauri";
 import { EngineStatus, PdfOperationResult } from "../types";
+import { CustomSelect } from "./CustomSelect";
 
 type PdfMode = "pdf2img" | "img2pdf" | "merge" | "split";
 
@@ -271,8 +272,12 @@ export const PdfModule: React.FC<Props> = ({
                   type="text"
                   value={pdf2imgInput}
                   onChange={(e) => setPdf2imgInput(e.target.value)}
-                  placeholder="拖放 PDF 到窗口，或点击右侧选择..."
-                  className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-sm"
+                  placeholder={
+                    androidBridge.isAndroid()
+                      ? "点击右侧选择手机中的 PDF 文件..."
+                      : "拖放 PDF 到窗口，或点击右侧选择..."
+                  }
+                  className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-xs sm:text-sm"
                 />
                 <button
                   type="button"
@@ -294,30 +299,38 @@ export const PdfModule: React.FC<Props> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs text-fg-muted">图片格式</label>
-                <select
+                <CustomSelect
+                  title="选择输出图片格式"
                   value={pdf2imgFormat}
-                  onChange={(e) =>
-                    setPdf2imgFormat(e.target.value as "png" | "jpg" | "webp")
-                  }
-                  className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-sm uppercase"
-                >
-                  <option value="png">PNG（清晰无损）</option>
-                  <option value="jpg">JPG（小体积）</option>
-                  <option value="webp">WebP（现代高压缩）</option>
-                </select>
+                  onChange={(v) => setPdf2imgFormat(v as "png" | "jpg" | "webp")}
+                  groups={[
+                    {
+                      options: [
+                        { value: "png", label: "PNG（清晰无损）" },
+                        { value: "jpg", label: "JPG（小体积）" },
+                        { value: "webp", label: "WebP（现代高压缩）" },
+                      ],
+                    },
+                  ]}
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs text-fg-muted">渲染清晰度 (DPI)</label>
-                <select
-                  value={pdf2imgDpi}
-                  onChange={(e) => setPdf2imgDpi(Number(e.target.value))}
-                  className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-sm"
-                >
-                  <option value={96}>96 DPI（快速预览）</option>
-                  <option value={150}>150 DPI（屏幕清晰 · 推荐）</option>
-                  <option value={200}>200 DPI（高清文档）</option>
-                  <option value={300}>300 DPI（打印级高清）</option>
-                </select>
+                <CustomSelect
+                  title="选择渲染清晰度"
+                  value={String(pdf2imgDpi)}
+                  onChange={(v) => setPdf2imgDpi(Number(v))}
+                  groups={[
+                    {
+                      options: [
+                        { value: "96", label: "96 DPI（快速预览）" },
+                        { value: "150", label: "150 DPI（屏幕清晰 · 推荐）" },
+                        { value: "200", label: "200 DPI（高清文档）" },
+                        { value: "300", label: "300 DPI（打印级高清）" },
+                      ],
+                    },
+                  ]}
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs text-fg-muted">页码范围（留空=全部）</label>
@@ -326,7 +339,7 @@ export const PdfModule: React.FC<Props> = ({
                   value={pdf2imgRange}
                   onChange={(e) => setPdf2imgRange(e.target.value)}
                   placeholder="例如: 1-3, 5"
-                  className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 font-mono text-sm"
+                  className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 font-mono text-xs sm:text-sm"
                 />
               </div>
             </div>
@@ -435,7 +448,9 @@ export const PdfModule: React.FC<Props> = ({
             <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-lg border border-border bg-surface-elevated/40 p-2">
               {img2pdfFiles.length === 0 ? (
                 <p className="py-10 text-center text-xs text-fg-muted">
-                  点击上方“添加图片”或直接拖放多张图片，支持上下调整页面顺序
+                  {androidBridge.isAndroid()
+                    ? "点击上方“添加图片”选择多张图片，支持上下调整页面顺序"
+                    : "点击上方“添加图片”或直接拖放多张图片，支持上下调整页面顺序"}
                 </p>
               ) : (
                 img2pdfFiles.map((f, idx) => (
@@ -478,17 +493,20 @@ export const PdfModule: React.FC<Props> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs text-fg-muted">页面尺寸</label>
-                <select
+                <CustomSelect
+                  title="选择 PDF 页面尺寸"
                   value={img2pdfPageSize}
-                  onChange={(e) =>
-                    setImg2pdfPageSize(e.target.value as "auto" | "a4" | "letter")
-                  }
-                  className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-xs"
-                >
-                  <option value="auto">自适应图片比例</option>
-                  <option value="a4">A4 (竖向)</option>
-                  <option value="letter">US Letter</option>
-                </select>
+                  onChange={(v) => setImg2pdfPageSize(v as "auto" | "a4" | "letter")}
+                  groups={[
+                    {
+                      options: [
+                        { value: "auto", label: "自适应图片比例" },
+                        { value: "a4", label: "A4 (竖向)" },
+                        { value: "letter", label: "US Letter" },
+                      ],
+                    },
+                  ]}
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs text-fg-muted">页边距 ({img2pdfMargin} pt)</label>
@@ -627,8 +645,8 @@ export const PdfModule: React.FC<Props> = ({
                   type="text"
                   value={splitInput}
                   onChange={(e) => setSplitInput(e.target.value)}
-                  placeholder="拖放或选择 PDF 文件..."
-                  className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-sm"
+                  placeholder={androidBridge.isAndroid() ? "点击右侧选择 PDF 文件..." : "拖放或选择 PDF 文件..."}
+                  className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-xs sm:text-sm"
                 />
                 <button
                   type="button"
@@ -650,16 +668,19 @@ export const PdfModule: React.FC<Props> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs text-fg-muted">拆分方式</label>
-                <select
+                <CustomSelect
+                  title="选择拆分方式"
                   value={splitMode}
-                  onChange={(e) =>
-                    setSplitMode(e.target.value as "each_page" | "extract_range")
-                  }
-                  className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-sm"
-                >
-                  <option value="each_page">每页单独保存为一个 PDF</option>
-                  <option value="extract_range">提取指定页码为一个新 PDF</option>
-                </select>
+                  onChange={(v) => setSplitMode(v as "each_page" | "extract_range")}
+                  groups={[
+                    {
+                      options: [
+                        { value: "each_page", label: "每页单独保存为一个 PDF" },
+                        { value: "extract_range", label: "提取指定页码为一个新 PDF" },
+                      ],
+                    },
+                  ]}
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs text-fg-muted">

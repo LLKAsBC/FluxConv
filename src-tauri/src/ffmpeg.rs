@@ -571,7 +571,7 @@ fn quote_shell_arg(s: &str) -> String {
     }
 }
 
-pub fn preview_command(input: Option<&str>, params: &MediaParams) -> CommandPreview {
+pub fn preview_command(input: Option<&str>, params: &MediaParams, is_batch: bool) -> CommandPreview {
     let sample_in = input
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
@@ -583,13 +583,22 @@ pub fn preview_command(input: Option<&str>, params: &MediaParams) -> CommandPrev
         .unwrap_or("input");
     let out_dir = match params.output_dir.as_deref().map(str::trim) {
         Some(d) if !d.is_empty() => PathBuf::from(d),
-        _ => sample_in
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .join("output"),
+        _ => {
+            let parent = sample_in
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            if is_batch {
+                parent.join("FCoutput")
+            } else {
+                parent.to_path_buf()
+            }
+        }
     };
-    let sample_out = out_dir.join(format!("{stem}.{}", params.container.to_lowercase()));
+    let mut sample_out = out_dir.join(format!("{stem}.{}", params.container.to_lowercase()));
+    if sample_out == sample_in {
+        sample_out = out_dir.join(format!("{stem}_fc.{}", params.container.to_lowercase()));
+    }
     let args = build_ffmpeg_args(&sample_in, &sample_out, params);
     let command_line = format!(
         "ffmpeg {}",
@@ -654,6 +663,7 @@ pub async fn convert_media_batch(
     }
 
     let total = files.len();
+    let is_batch = total > 1;
     let ext = params.container.to_lowercase();
     let mut results = Vec::with_capacity(total);
 
@@ -677,7 +687,7 @@ pub async fn convert_media_batch(
         }
 
         let src = PathBuf::from(&file);
-        let dst = match resolve_output_path(&src, &ext, &params.output_dir, &params.overwrite_mode)
+        let dst = match resolve_output_path(&src, &ext, &params.output_dir, &params.overwrite_mode, is_batch)
         {
             Ok(Some(p)) => p,
             Ok(None) => {

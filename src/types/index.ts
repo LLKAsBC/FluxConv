@@ -1,4 +1,4 @@
-export type ModuleId = "media" | "image" | "pdf" | "text";
+export type ModuleId = "media" | "image" | "pdf" | "text" | "archive" | "rpgm";
 
 export type ThemeMode = "system" | "dark" | "light";
 
@@ -156,4 +156,53 @@ export interface TextConvertOptions {
   standaloneHtml: boolean;
   overwriteMode: OverwriteMode;
   outputDir: string | null;
+}
+
+export interface PasswordEntry {
+  id: string;
+  password: string;
+  note: string;
+  createdAt: number;
+}
+
+export interface ExtractOptions {
+  manualPassword: string | null;
+  usePasswordBook: boolean;
+  outputDir: string | null;
+  smartFolder: boolean;
+}
+
+export interface ExtractFileResult {
+  input: string;
+  outputDir: string | null;
+  status: "done" | "error";
+  matchedPassword: string | null;
+  smartMode: string | null;
+  extractedCount: number;
+  message: string | null;
+}
+
+export interface PackOptions {
+  inputs: string[];
+  outputPath: string;
+  format: "zip" | "7z" | "tar.gz" | "tar.xz" | "tar";
+  password: string | null;
+}
+
+export interface PackResult {
+  output: string;
+  fileCount: number;
+  sizeBytes: number;
+  message: string;
+}
+
+export interface RpgmRestoreOptions {
+  hexKey: string | null;
+  outputDir: string | null;
+  overwriteMode: OverwriteMode;
+}
+
+export interface RpgmBatchResponse {
+  results: BatchFileResult[];
+  detectedKey: string | null;
 }

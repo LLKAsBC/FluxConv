@@ -244,21 +244,50 @@ pub fn resolve_output_path(
     ext: &str,
     output_dir: &Option<String>,
     overwrite_mode: &str,
+    is_batch: bool,
 ) -> Result<Option<PathBuf>, String> {
+    let src_str = src.to_string_lossy();
+    let in_android_cache = src_str.contains("flux_imports");
+
     let out_dir = match output_dir.as_deref().map(str::trim) {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => src
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join("output"),
+        _ => {
+            if in_android_cache {
+                if let Ok(default_dir) = std::env::var("FLUXCONV_DEFAULT_OUTPUT_DIR") {
+                    if !default_dir.trim().is_empty() {
+                        let base = PathBuf::from(default_dir);
+                        if is_batch { base.join("FCoutput") } else { base }
+                    } else {
+                        let parent = src.parent().unwrap_or_else(|| Path::new("."));
+                        if is_batch { parent.join("FCoutput") } else { parent.to_path_buf() }
+                    }
+                } else {
+                    let parent = src.parent().unwrap_or_else(|| Path::new("."));
+                    if is_batch { parent.join("FCoutput") } else { parent.to_path_buf() }
+                }
+            } else {
+                let parent = src.parent().unwrap_or_else(|| Path::new("."));
+                // 多个文件在同目录新建 FCoutput；单文件直接输出在同目录改后缀
+                if is_batch {
+                    parent.join("FCoutput")
+                } else {
+                    parent.to_path_buf()
+                }
+            }
+        }
     };
-    fs::create_dir_all(&out_dir).map_err(|e| format!("无法创建输出目录: {e}"))?;
+    fs::create_dir_all(&out_dir).map_err(|e| format!("无法创建输出目录 ({}): {e}", out_dir.display()))?;
 
     let stem = src
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("output");
-    let base = out_dir.join(format!("{stem}.{ext}"));
+    let mut base = out_dir.join(format!("{stem}.{ext}"));
+
+    // 单文件同目录且后缀相同时，严禁原地覆盖正在读取的源文件，自动追加 _fc
+    if base == src {
+        base = out_dir.join(format!("{stem}_fc.{ext}"));
+    }
 
     if !base.exists() || overwrite_mode == "overwrite" {
         return Ok(Some(base));
@@ -269,7 +298,7 @@ pub fn resolve_output_path(
     // rename
     for idx in 1..10000 {
         let candidate = out_dir.join(format!("{stem}_{idx}.{ext}"));
-        if !candidate.exists() {
+        if candidate != src && !candidate.exists() {
             return Ok(Some(candidate));
         }
     }
@@ -281,6 +310,7 @@ pub fn convert_text_files(
     options: TextConvertOptions,
 ) -> Vec<BatchFileResult> {
     let ext = extension_for_text(&options.to_format.to_lowercase());
+    let is_batch = files.len() > 1;
     files
         .into_iter()
         .map(|file| {
@@ -291,7 +321,7 @@ pub fn convert_text_files(
                 .unwrap_or("Document")
                 .to_string();
 
-            let dst = match resolve_output_path(&src, ext, &options.output_dir, &options.overwrite_mode) {
+            let dst = match resolve_output_path(&src, ext, &options.output_dir, &options.overwrite_mode, is_batch) {
                 Ok(Some(p)) => p,
                 Ok(None) => {
                     return BatchFileResult {

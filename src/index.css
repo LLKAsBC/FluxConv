@@ -19,13 +19,13 @@
 
 :root {
   color-scheme: light;
-  --bg: #f8fafc;
+  --bg: #f4f6fa;
   --surface: #ffffff;
   --surface-elevated: #f1f5f9;
   --muted: #e2e8f0;
   --fg: #0f172a;
   --fg-muted: #475569;
-  --border-color: #cbd5e1;
+  --border-color: #d5dde8;
   --accent: #16a34a;
   --accent-hover: #15803d;
   --on-accent: #ffffff;
@@ -35,18 +35,30 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f172a;
-  --surface: #162033;
-  --surface-elevated: #1e293b;
-  --muted: #273247;
-  --fg: #f8fafc;
+  --bg: #0b1120;
+  --surface: #121b2e;
+  --surface-elevated: #1a253c;
+  --muted: #24324d;
+  --fg: #f1f5f9;
   --fg-muted: #94a3b8;
-  --border-color: #334155;
+  --border-color: #293752;
   --accent: #22c55e;
   --accent-hover: #16a34a;
   --on-accent: #052e16;
   --danger: #ef4444;
   --warning: #f59e0b;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  font-size: 14px;
+}
+
+@media (min-width: 768px) {
+  html {
+    font-size: 15px;
+  }
 }
 
 html,
@@ -79,7 +91,17 @@ textarea:focus-visible {
   outline-offset: 1px;
 }
 
-/* 细滚动条 */
+/* 隐藏移动端横向滑动导航滚动条 */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* 桌面端细滚动条 */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

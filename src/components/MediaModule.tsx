@@ -33,7 +33,8 @@ import {
   QUICK_SCENE_PRESETS,
   VIDEO_PRESETS,
 } from "../data/presets";
-import { api, openOutputPath, pickFiles, pickFolder } from "../lib/tauri";
+import { androidBridge, api, openOutputPath, pickFiles, pickFolder } from "../lib/tauri";
+import { CustomSelect, SelectOptionGroup } from "./CustomSelect";
 import {
   BatchFileResult,
   CommandPreview,
@@ -133,7 +134,7 @@ export const MediaModule: React.FC<Props> = ({
   useEffect(() => {
     const sample = queue[0]?.path ?? null;
     api
-      .previewFfmpegCommand(sample, params)
+      .previewFfmpegCommand(sample, params, queue.length > 1)
       .then(setPreview)
       .catch(() => {});
   }, [params, queue]);
@@ -277,6 +278,11 @@ export const MediaModule: React.FC<Props> = ({
         })
       );
       const done = results.filter((r) => r.status === "done").length;
+      for (const r of results) {
+        if (r.status === "done" && r.output) {
+          androidBridge.scanMediaFile(r.output);
+        }
+      }
       const skipped = results.filter((r) => r.status === "skipped").length;
       const failed = results.filter((r) => r.status === "error").length;
       onNotify(
@@ -462,9 +468,13 @@ export const MediaModule: React.FC<Props> = ({
                 onKeyDown={(e) => e.key === "Enter" && handlePickFiles()}
                 className="flex h-full min-h-[200px] cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-border p-6 text-center transition hover:border-accent hover:bg-surface-elevated/40"
               >
-                <Film className="mb-3 h-9 w-9 text-fg-muted" />
-                <p className="text-sm font-medium text-fg">拖放音视频 / 字幕文件到窗口，或点击添加</p>
-                <p className="mt-1 text-xs text-fg-muted">
+                <Film className="mb-2.5 h-8 w-8 text-fg-muted" />
+                <p className="text-xs font-medium text-fg sm:text-sm">
+                  {androidBridge.isAndroid()
+                    ? "点击选择手机中的音视频或字幕文件"
+                    : "拖放音视频 / 字幕文件到窗口，或点击添加"}
+                </p>
+                <p className="mt-1 text-[11px] text-fg-muted">
                   支持 MP4 / MKV / MOV / WebM / AVI / FLAC / WAV / MP3 / SRT / ASS / VTT 等全格式
                 </p>
               </div>
@@ -672,32 +682,41 @@ export const MediaModule: React.FC<Props> = ({
                 </div>
               </div>
 
-              <select
+              <CustomSelect
                 id="scene-preset-select"
+                title="选择方案预设"
                 value={selectedPresetKey}
-                onChange={(e) => handleSelectScenePreset(e.target.value)}
-                className="w-full rounded-lg border border-border bg-surface px-2.5 py-2 text-sm font-medium text-fg focus:border-accent focus:outline-none"
-              >
-                <optgroup label="内置达芬奇与常用预设">
-                  {QUICK_SCENE_PRESETS.map((scene) => (
-                    <option key={scene.id} value={`builtin:${scene.id}`}>
-                      {scene.name}（{scene.badge}）
-                    </option>
-                  ))}
-                </optgroup>
-                {customPresets.length > 0 && (
-                  <optgroup label="我的自定义预设">
-                    {customPresets.map((cp) => (
-                      <option key={cp.id} value={`custom:${cp.id}`}>
-                        {cp.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {selectedPresetKey === "manual" && (
-                  <option value="manual">自定义参数（已手动调整）</option>
-                )}
-              </select>
+                onChange={handleSelectScenePreset}
+                groups={(() => {
+                  const list: SelectOptionGroup[] = [
+                    {
+                      label: "内置达芬奇与常用预设",
+                      options: QUICK_SCENE_PRESETS.map((scene) => ({
+                        value: `builtin:${scene.id}`,
+                        label: `${scene.name}（${scene.badge}）`,
+                        hint: scene.description,
+                      })),
+                    },
+                  ];
+                  if (customPresets.length > 0) {
+                    list.push({
+                      label: "我的自定义预设",
+                      options: customPresets.map((cp) => ({
+                        value: `custom:${cp.id}`,
+                        label: cp.name,
+                        hint: cp.description,
+                      })),
+                    });
+                  }
+                  if (selectedPresetKey === "manual") {
+                    list.push({
+                      label: "当前状态",
+                      options: [{ value: "manual", label: "自定义参数（已手动调整）" }],
+                    });
+                  }
+                  return list;
+                })()}
+              />
 
               {activeSceneDescription && (
                 <p className="mt-1.5 text-[11px] leading-relaxed text-fg-muted">
@@ -709,24 +728,21 @@ export const MediaModule: React.FC<Props> = ({
             {/* 输出容器格式 */}
             <div>
               <label className="mb-1 block text-xs font-medium text-fg-muted">输出封装格式</label>
-              <select
+              <CustomSelect
+                title="选择输出封装格式"
                 value={params.container}
-                onChange={(e) => {
+                onChange={(val) => {
                   setSelectedPresetKey("manual");
-                  setParams((p) => ({ ...p, container: e.target.value }));
+                  setParams((p) => ({ ...p, container: val }));
                 }}
-                className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none"
-              >
-                {CONTAINER_OPTIONS.map((grp) => (
-                  <optgroup key={grp.group} label={grp.group}>
-                    {grp.items.map((ext) => (
-                      <option key={ext} value={ext}>
-                        .{ext.toUpperCase()}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+                groups={CONTAINER_OPTIONS.map((grp) => ({
+                  label: grp.group,
+                  options: grp.items.map((ext) => ({
+                    value: ext,
+                    label: `.${ext.toUpperCase()}`,
+                  })),
+                }))}
+              />
             </div>
 
             {!isSubtitleMode && (
@@ -750,35 +766,41 @@ export const MediaModule: React.FC<Props> = ({
                       </span>
                     )}
                   </div>
-                  <select
+                  <CustomSelect
+                    title="选择视频预设"
                     value={params.videoCodec}
-                    onChange={(e) => handleSelectVideoPreset(e.target.value)}
-                    className="w-full rounded-lg border border-border bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none"
-                  >
-                    <optgroup label="达芬奇 Linux 兼容视频预设">
-                      {VIDEO_PRESETS.filter((v) => v.davinciReady).map((v) => (
-                        <option key={v.id} value={v.codec}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="通用分享与动图">
-                      {VIDEO_PRESETS.filter((v) => !v.davinciReady).map((v) => (
-                        <option key={v.id} value={v.codec}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                    {engine && engine.hwEncoders.length > 0 && (
-                      <optgroup label="检测到可用 GPU 硬件编码器">
-                        {engine.hwEncoders.map((hw) => (
-                          <option key={hw} value={hw}>
-                            GPU 硬件加速: {hw}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
+                    onChange={handleSelectVideoPreset}
+                    groups={(() => {
+                      const list: SelectOptionGroup[] = [
+                        {
+                          label: "达芬奇 Linux 兼容视频预设",
+                          options: VIDEO_PRESETS.filter((v) => v.davinciReady).map((v) => ({
+                            value: v.codec,
+                            label: v.label,
+                            hint: v.sizeHint,
+                          })),
+                        },
+                        {
+                          label: "通用分享与动图",
+                          options: VIDEO_PRESETS.filter((v) => !v.davinciReady).map((v) => ({
+                            value: v.codec,
+                            label: v.label,
+                            hint: v.sizeHint,
+                          })),
+                        },
+                      ];
+                      if (engine && engine.hwEncoders.length > 0) {
+                        list.push({
+                          label: "检测到可用 GPU 硬件编码器",
+                          options: engine.hwEncoders.map((hw) => ({
+                            value: hw,
+                            label: `GPU 硬件加速: ${hw}`,
+                          })),
+                        });
+                      }
+                      return list;
+                    })()}
+                  />
                   {activeVideoPreset && (
                     <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-fg-muted">
                       <HardDrive className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
@@ -809,26 +831,29 @@ export const MediaModule: React.FC<Props> = ({
                       </span>
                     )}
                   </div>
-                  <select
+                  <CustomSelect
+                    title="选择音频预设"
                     value={params.audioCodec}
-                    onChange={(e) => handleSelectAudioPreset(e.target.value)}
-                    className="w-full rounded-lg border border-border bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none"
-                  >
-                    <optgroup label="达芬奇 Linux 兼容音频预设">
-                      {AUDIO_PRESETS.filter((a) => a.davinciReady).map((a) => (
-                        <option key={a.id} value={a.codec}>
-                          {a.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="通用有损高压缩">
-                      {AUDIO_PRESETS.filter((a) => !a.davinciReady).map((a) => (
-                        <option key={a.id} value={a.codec}>
-                          {a.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
+                    onChange={handleSelectAudioPreset}
+                    groups={[
+                      {
+                        label: "达芬奇 Linux 兼容音频预设",
+                        options: AUDIO_PRESETS.filter((a) => a.davinciReady).map((a) => ({
+                          value: a.codec,
+                          label: a.label,
+                          hint: a.sizeHint,
+                        })),
+                      },
+                      {
+                        label: "通用有损高压缩",
+                        options: AUDIO_PRESETS.filter((a) => !a.davinciReady).map((a) => ({
+                          value: a.codec,
+                          label: a.label,
+                          hint: a.sizeHint,
+                        })),
+                      },
+                    ]}
+                  />
                   {activeAudioPreset && (
                     <p className="mt-1.5 text-[11px] text-fg-muted">
                       <strong className="text-fg">{activeAudioPreset.sizeHint}</strong> —{" "}
@@ -882,32 +907,42 @@ export const MediaModule: React.FC<Props> = ({
                     )}
                     <div>
                       <label className="mb-1 block text-xs text-fg-muted">分辨率</label>
-                      <select
+                      <CustomSelect
+                        title="选择输出分辨率"
                         value={params.resolution || "original"}
-                        onChange={(e) => setParams((p) => ({ ...p, resolution: e.target.value }))}
-                        className="w-full rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-fg"
-                      >
-                        <option value="original">保持原始</option>
-                        <option value="scale_h:2160">4K (高 2160)</option>
-                        <option value="scale_h:1440">2K (高 1440)</option>
-                        <option value="scale_h:1080">1080p (高 1080)</option>
-                        <option value="scale_h:720">720p (高 720)</option>
-                        <option value="scale_w:720">宽 720（GIF 常用）</option>
-                      </select>
+                        onChange={(v) => setParams((p) => ({ ...p, resolution: v }))}
+                        groups={[
+                          {
+                            options: [
+                              { value: "original", label: "保持原始" },
+                              { value: "scale_h:2160", label: "4K (高 2160)" },
+                              { value: "scale_h:1440", label: "2K (高 1440)" },
+                              { value: "scale_h:1080", label: "1080p (高 1080)" },
+                              { value: "scale_h:720", label: "720p (高 720)" },
+                              { value: "scale_w:720", label: "宽 720（GIF 常用）" },
+                            ],
+                          },
+                        ]}
+                      />
                     </div>
                     <div>
                       <label className="mb-1 block text-xs text-fg-muted">帧率 FPS</label>
-                      <select
+                      <CustomSelect
+                        title="选择帧率"
                         value={params.fps || "original"}
-                        onChange={(e) => setParams((p) => ({ ...p, fps: e.target.value }))}
-                        className="w-full rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-fg"
-                      >
-                        <option value="original">保持原始</option>
-                        <option value="60">60 fps</option>
-                        <option value="30">30 fps</option>
-                        <option value="24">24 fps</option>
-                        <option value="15">15 fps (动图)</option>
-                      </select>
+                        onChange={(v) => setParams((p) => ({ ...p, fps: v }))}
+                        groups={[
+                          {
+                            options: [
+                              { value: "original", label: "保持原始" },
+                              { value: "60", label: "60 fps" },
+                              { value: "30", label: "30 fps" },
+                              { value: "24", label: "24 fps" },
+                              { value: "15", label: "15 fps (动图)" },
+                            ],
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
                 )}
@@ -918,17 +953,22 @@ export const MediaModule: React.FC<Props> = ({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="mb-1 block text-xs text-fg-muted">像素格式</label>
-                        <select
+                        <CustomSelect
+                          title="选择像素格式"
                           value={params.pixFmt || "auto"}
-                          onChange={(e) => setParams((p) => ({ ...p, pixFmt: e.target.value }))}
-                          className="w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-fg"
-                        >
-                          <option value="auto">自动</option>
-                          <option value="yuv420p">yuv420p (8-bit 4:2:0)</option>
-                          <option value="yuv422p">yuv422p (8-bit 4:2:2)</option>
-                          <option value="yuv420p10le">yuv420p10le (10-bit)</option>
-                          <option value="yuv422p10le">yuv422p10le (10-bit 4:2:2)</option>
-                        </select>
+                          onChange={(v) => setParams((p) => ({ ...p, pixFmt: v }))}
+                          groups={[
+                            {
+                              options: [
+                                { value: "auto", label: "自动" },
+                                { value: "yuv420p", label: "yuv420p (8-bit 4:2:0)" },
+                                { value: "yuv422p", label: "yuv422p (8-bit 4:2:2)" },
+                                { value: "yuv420p10le", label: "yuv420p10le (10-bit)" },
+                                { value: "yuv422p10le", label: "yuv422p10le (10-bit 4:2:2)" },
+                              ],
+                            },
+                          ]}
+                        />
                       </div>
                       <div>
                         <label className="mb-1 block text-xs text-fg-muted">编码速度档</label>
@@ -939,41 +979,49 @@ export const MediaModule: React.FC<Props> = ({
                           onChange={(e) =>
                             setParams((p) => ({ ...p, speedPreset: e.target.value || null }))
                           }
-                          className="w-full rounded-lg border border-border bg-surface px-2 py-1.5 font-mono text-xs text-fg"
+                          className="w-full rounded-lg border border-border bg-surface px-2 py-2 font-mono text-xs text-fg"
                         />
                       </div>
                       <div>
                         <label className="mb-1 block text-xs text-fg-muted">音频采样率</label>
-                        <select
-                          value={params.audioSampleRate ?? 48000}
-                          onChange={(e) =>
+                        <CustomSelect
+                          title="选择音频采样率"
+                          value={String(params.audioSampleRate ?? 48000)}
+                          onChange={(v) =>
                             setParams((p) => ({
                               ...p,
-                              audioSampleRate: Number(e.target.value) || null,
+                              audioSampleRate: Number(v) || null,
                             }))
                           }
-                          className="w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-fg"
-                        >
-                          <option value={0}>保持原始</option>
-                          <option value={48000}>48000 Hz（视频标准）</option>
-                          <option value={44100}>44100 Hz（CD 音乐）</option>
-                        </select>
+                          groups={[
+                            {
+                              options: [
+                                { value: "0", label: "保持原始" },
+                                { value: "48000", label: "48000 Hz（视频标准）" },
+                                { value: "44100", label: "44100 Hz（CD 音乐）" },
+                              ],
+                            },
+                          ]}
+                        />
                       </div>
                       <div>
                         <label className="mb-1 block text-xs text-fg-muted">音频码率（有损用）</label>
-                        <select
+                        <CustomSelect
+                          title="选择音频码率"
                           value={params.audioBitrate || "192k"}
-                          onChange={(e) =>
-                            setParams((p) => ({ ...p, audioBitrate: e.target.value }))
-                          }
-                          className="w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-fg"
-                        >
-                          <option value="320k">320 kbps</option>
-                          <option value="256k">256 kbps</option>
-                          <option value="192k">192 kbps</option>
-                          <option value="128k">128 kbps</option>
-                          <option value="96k">96 kbps</option>
-                        </select>
+                          onChange={(v) => setParams((p) => ({ ...p, audioBitrate: v }))}
+                          groups={[
+                            {
+                              options: [
+                                { value: "320k", label: "320 kbps" },
+                                { value: "256k", label: "256 kbps" },
+                                { value: "192k", label: "192 kbps" },
+                                { value: "128k", label: "128 kbps" },
+                                { value: "96k", label: "96 kbps" },
+                              ],
+                            },
+                          ]}
+                        />
                       </div>
                     </div>
                     <div>
@@ -1017,7 +1065,7 @@ export const MediaModule: React.FC<Props> = ({
                   <input
                     type="text"
                     value={params.outputDir || ""}
-                    placeholder="默认：每个文件所在目录/output/"
+                    placeholder="默认：单文件同级改后缀 / 多文件新建 FCoutput/"
                     onChange={(e) =>
                       setParams((p) => ({ ...p, outputDir: e.target.value || null }))
                     }

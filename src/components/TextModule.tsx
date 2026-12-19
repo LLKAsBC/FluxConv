@@ -11,8 +11,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, openOutputPath, pickFiles, pickFolder } from "../lib/tauri";
+import { androidBridge, api, openOutputPath, pickFiles, pickFolder } from "../lib/tauri";
 import { BatchFileResult, TextConvertOptions } from "../types";
+import { CustomSelect } from "./CustomSelect";
 
 type FormatGroup = "doc" | "data";
 type DocFormat = "markdown" | "html";
@@ -161,19 +162,17 @@ export const TextModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onNo
           </div>
 
           <div className="flex items-center gap-1.5">
-            <select
+            <CustomSelect
+              title="选择源格式"
               value={fromFormat}
-              onChange={(e) =>
-                setFromFormat(e.target.value as TextConvertOptions["fromFormat"])
-              }
-              className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 font-mono text-xs uppercase"
-            >
-              {formatChoices.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setFromFormat(v as TextConvertOptions["fromFormat"])}
+              className="w-28"
+              groups={[
+                {
+                  options: formatChoices.map((f) => ({ value: f, label: f.toUpperCase() })),
+                },
+              ]}
+            />
             <button
               type="button"
               onClick={swapDirection}
@@ -182,17 +181,17 @@ export const TextModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onNo
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
             </button>
-            <select
+            <CustomSelect
+              title="选择目标格式"
               value={toFormat}
-              onChange={(e) => setToFormat(e.target.value as TextConvertOptions["toFormat"])}
-              className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 font-mono text-xs uppercase"
-            >
-              {formatChoices.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setToFormat(v as TextConvertOptions["toFormat"])}
+              className="w-28"
+              groups={[
+                {
+                  options: formatChoices.map((f) => ({ value: f, label: f.toUpperCase() })),
+                },
+              ]}
+            />
           </div>
         </div>
 
@@ -335,7 +334,7 @@ export const TextModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onNo
                 className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs text-fg-muted hover:text-fg"
               >
                 <FolderOpen className="h-3.5 w-3.5" />
-                {outputDir ? "已选目录" : "默认 output/"}
+                {outputDir ? "已选目录" : "默认智能输出"}
               </button>
               {files.length > 0 && (
                 <button
@@ -355,8 +354,10 @@ export const TextModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onNo
 
           <div className="flex-1 space-y-1.5 overflow-y-auto">
             {files.length === 0 ? (
-              <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-border text-xs text-fg-muted">
-                拖放或点击“添加文件”批量转换 Markdown / HTML / JSON / YAML / TOML / CSV
+              <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-border p-4 text-center text-xs text-fg-muted">
+                {androidBridge.isAndroid()
+                  ? "点击上方“添加文件”批量转换 Markdown / HTML / JSON / YAML / TOML / CSV"
+                  : "拖放或点击“添加文件”批量转换 Markdown / HTML / JSON / YAML / TOML / CSV"}
               </div>
             ) : (
               files.map((f) => {

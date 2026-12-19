@@ -278,6 +278,7 @@ pub fn convert_images_batch(
     options: ImageConvertOptions,
 ) -> Vec<BatchFileResult> {
     let total = files.len();
+    let is_batch = total > 1;
     let fmt = options.target_format.to_lowercase();
     let ext = if fmt == "jpeg" { "jpg" } else { fmt.as_str() };
     let svg_scale = options.svg_scale.unwrap_or(2.0);
@@ -302,7 +303,7 @@ pub fn convert_images_batch(
             },
         );
 
-        let dst = match resolve_output_path(&src, ext, &options.output_dir, &options.overwrite_mode)
+        let dst = match resolve_output_path(&src, ext, &options.output_dir, &options.overwrite_mode, is_batch)
         {
             Ok(Some(p)) => p,
             Ok(None) => {

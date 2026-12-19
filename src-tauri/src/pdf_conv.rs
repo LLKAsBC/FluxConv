@@ -141,10 +141,21 @@ pub fn pdf_to_images(
         .unwrap_or("pdf");
     let out_dir = match opts.output_dir.as_deref().map(str::trim) {
         Some(d) if !d.is_empty() => PathBuf::from(d),
-        _ => src
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(format!("{stem}_pages")),
+        _ => {
+            if cfg!(target_os = "android") || src.to_string_lossy().contains("flux_imports") {
+                if let Ok(base) = std::env::var("FLUXCONV_DEFAULT_OUTPUT_DIR") {
+                    PathBuf::from(base).join(format!("{stem}_pages"))
+                } else {
+                    src.parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join(format!("{stem}_pages"))
+                }
+            } else {
+                src.parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join(format!("{stem}_pages"))
+            }
+        }
     };
     fs::create_dir_all(&out_dir).map_err(|e| format!("创建输出目录失败: {e}"))?;
 
@@ -478,10 +489,21 @@ pub fn split_pdf(opts: PdfSplitOptions) -> Result<PdfOperationResult, String> {
         .unwrap_or("split");
     let out_dir = match opts.output_dir.as_deref().map(str::trim) {
         Some(d) if !d.is_empty() => PathBuf::from(d),
-        _ => src
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(format!("{stem}_split")),
+        _ => {
+            if cfg!(target_os = "android") || src.to_string_lossy().contains("flux_imports") {
+                if let Ok(base) = std::env::var("FLUXCONV_DEFAULT_OUTPUT_DIR") {
+                    PathBuf::from(base).join(format!("{stem}_split"))
+                } else {
+                    src.parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join(format!("{stem}_split"))
+                }
+            } else {
+                src.parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join(format!("{stem}_split"))
+            }
+        }
     };
     fs::create_dir_all(&out_dir).map_err(|e| format!("创建输出目录失败: {e}"))?;
 

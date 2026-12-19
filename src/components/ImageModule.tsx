@@ -10,8 +10,9 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { api, openOutputPath, pickFiles, pickFolder } from "../lib/tauri";
+import { androidBridge, api, openOutputPath, pickFiles, pickFolder } from "../lib/tauri";
 import { BatchFileResult, ImageConvertOptions, OverwriteMode } from "../types";
+import { CustomSelect } from "./CustomSelect";
 
 interface Props {
   droppedPaths: string[];
@@ -95,7 +96,12 @@ export const ImageModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onN
     try {
       const res = await api.convertImagesBatch(`img-${Date.now()}`, files, options);
       const map: Record<string, BatchFileResult> = {};
-      for (const item of res) map[item.input] = item;
+      for (const item of res) {
+        map[item.input] = item;
+        if (item.status === "done" && item.output) {
+          androidBridge.scanMediaFile(item.output);
+        }
+      }
       setResults(map);
       const done = res.filter((r) => r.status === "done").length;
       const err = res.filter((r) => r.status === "error").length;
@@ -154,9 +160,13 @@ export const ImageModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onN
               onKeyDown={(e) => e.key === "Enter" && handlePickFiles()}
               className="flex h-full min-h-[220px] cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-border p-6 text-center transition hover:border-accent"
             >
-              <ImageIcon className="mb-3 h-9 w-9 text-fg-muted" />
-              <p className="text-sm font-medium">拖放图片或 SVG 到窗口，或点击选择</p>
-              <p className="mt-1 text-xs text-fg-muted">
+              <ImageIcon className="mb-3 h-8 w-8 text-fg-muted" />
+              <p className="text-xs font-medium sm:text-sm">
+                {androidBridge.isAndroid()
+                  ? "点击选择图片或 SVG 文件"
+                  : "拖放图片或 SVG 到窗口，或点击选择"}
+              </p>
+              <p className="mt-1 text-[11px] text-fg-muted">
                 纯 Rust 本地处理：PNG / JPG / WebP / AVIF / BMP / TIFF / ICO / SVG 转位图
               </p>
             </div>
@@ -286,23 +296,28 @@ export const ImageModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onN
 
           <div className="space-y-2">
             <label className="block text-xs font-medium text-fg-muted">尺寸缩放</label>
-            <select
+            <CustomSelect
+              title="选择缩放模式"
               value={options.resizeMode}
-              onChange={(e) =>
+              onChange={(v) =>
                 setOptions((o) => ({
                   ...o,
-                  resizeMode: e.target.value as ImageConvertOptions["resizeMode"],
+                  resizeMode: v as ImageConvertOptions["resizeMode"],
                 }))
               }
-              className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-xs text-fg"
-            >
-              <option value="original">保持原始尺寸</option>
-              <option value="width">指定宽度（高度等比）</option>
-              <option value="height">指定高度（宽度等比）</option>
-              <option value="fit">限制在最大宽高框内（等比）</option>
-              <option value="exact">强制拉伸到指定宽高</option>
-              <option value="percent">按百分比缩放</option>
-            </select>
+              groups={[
+                {
+                  options: [
+                    { value: "original", label: "保持原始尺寸" },
+                    { value: "width", label: "指定宽度（高度等比）" },
+                    { value: "height", label: "指定高度（宽度等比）" },
+                    { value: "fit", label: "限制在最大宽高框内（等比）" },
+                    { value: "exact", label: "强制拉伸到指定宽高" },
+                    { value: "percent", label: "按百分比缩放" },
+                  ],
+                },
+              ]}
+            />
 
             {(options.resizeMode === "width" ||
               options.resizeMode === "fit" ||
@@ -349,7 +364,7 @@ export const ImageModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onN
               <input
                 type="text"
                 value={options.outputDir || ""}
-                placeholder="默认：源目录/output/"
+                placeholder="默认：单文件同级改后缀 / 多文件新建 FCoutput/"
                 onChange={(e) =>
                   setOptions((o) => ({ ...o, outputDir: e.target.value || null }))
                 }
@@ -368,17 +383,23 @@ export const ImageModule: React.FC<Props> = ({ droppedPaths, onClearDropped, onN
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-fg-muted">同名策略</span>
-              <select
+              <CustomSelect
+                title="同名文件处理"
                 value={options.overwriteMode}
-                onChange={(e) =>
-                  setOptions((o) => ({ ...o, overwriteMode: e.target.value as OverwriteMode }))
+                onChange={(v) =>
+                  setOptions((o) => ({ ...o, overwriteMode: v as OverwriteMode }))
                 }
-                className="rounded-lg border border-border bg-surface-elevated px-2 py-1 text-xs"
-              >
-                <option value="skip">跳过</option>
-                <option value="overwrite">覆盖</option>
-                <option value="rename">自动重命名</option>
-              </select>
+                className="w-36"
+                groups={[
+                  {
+                    options: [
+                      { value: "skip", label: "跳过" },
+                      { value: "overwrite", label: "覆盖" },
+                      { value: "rename", label: "自动重命名" },
+                    ],
+                  },
+                ]}
+              />
             </div>
           </div>
         </div>

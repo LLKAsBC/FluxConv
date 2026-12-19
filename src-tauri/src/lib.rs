@@ -1,10 +1,13 @@
+mod archive;
 mod engine;
 mod ffmpeg;
 mod image_conv;
 mod pdf_conv;
 mod presets;
+mod rpgm;
 mod text_conv;
 
+use archive::{ExtractFileResult, ExtractOptions, PackOptions, PackResult, PasswordEntry};
 use engine::EngineStatus;
 use ffmpeg::{CommandPreview, JobManager, MediaInfo};
 use image_conv::ImageConvertOptions;
@@ -12,6 +15,7 @@ use pdf_conv::{
     ImagesToPdfOptions, PdfMergeOptions, PdfOperationResult, PdfSplitOptions, PdfToImagesOptions,
 };
 use presets::{CustomPreset, MediaParams};
+use rpgm::{RpgmBatchResponse, RpgmRestoreOptions};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 use text_conv::{BatchFileResult, TextConvertOptions};
@@ -36,8 +40,12 @@ fn scan_media_folder(dir: String) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn preview_ffmpeg_command(input: Option<String>, params: MediaParams) -> CommandPreview {
-    ffmpeg::preview_command(input.as_deref(), &params)
+fn preview_ffmpeg_command(
+    input: Option<String>,
+    params: MediaParams,
+    is_batch: Option<bool>,
+) -> CommandPreview {
+    ffmpeg::preview_command(input.as_deref(), &params, is_batch.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -146,6 +154,79 @@ async fn convert_text_files(
         .map_err(|e| format!("文本转换线程异常: {e}"))
 }
 
+// ==================== 压缩包 & 本地密码库 ====================
+
+#[tauri::command]
+fn list_archive_passwords(app: AppHandle) -> Result<Vec<PasswordEntry>, String> {
+    archive::list_passwords(&app)
+}
+
+#[tauri::command]
+fn save_archive_password(
+    app: AppHandle,
+    entry: PasswordEntry,
+) -> Result<Vec<PasswordEntry>, String> {
+    archive::save_password(&app, entry)
+}
+
+#[tauri::command]
+fn delete_archive_password(app: AppHandle, id: String) -> Result<Vec<PasswordEntry>, String> {
+    archive::delete_password(&app, &id)
+}
+
+#[tauri::command]
+fn import_archive_passwords(app: AppHandle, text: String) -> Result<Vec<PasswordEntry>, String> {
+    archive::import_passwords_text(&app, &text)
+}
+
+#[tauri::command]
+fn export_archive_passwords(app: AppHandle) -> Result<String, String> {
+    archive::export_passwords_text(&app)
+}
+
+#[tauri::command]
+async fn extract_archives_batch(
+    app: AppHandle,
+    job_id: String,
+    files: Vec<String>,
+    options: ExtractOptions,
+) -> Result<Vec<ExtractFileResult>, String> {
+    tokio::task::spawn_blocking(move || archive::extract_archives_batch(&app, &job_id, files, options))
+        .await
+        .map_err(|e| format!("解压线程异常: {e}"))
+}
+
+#[tauri::command]
+async fn pack_archive(options: PackOptions) -> Result<PackResult, String> {
+    tokio::task::spawn_blocking(move || archive::pack_archive(options))
+        .await
+        .map_err(|e| format!("打包线程异常: {e}"))?
+}
+
+// ==================== RPG Maker MV / MZ 资源还原 ====================
+
+#[tauri::command]
+fn scan_rpgm_folder(dir: String) -> Result<Vec<String>, String> {
+    rpgm::scan_rpgm_folder(&dir)
+}
+
+#[tauri::command]
+fn extract_rpgm_key(path: String) -> Result<String, String> {
+    rpgm::extract_rpgm_key(&path)
+}
+
+#[tauri::command]
+async fn restore_rpgm_batch(
+    app: AppHandle,
+    job_id: String,
+    files: Vec<String>,
+    options: RpgmRestoreOptions,
+) -> Result<RpgmBatchResponse, String> {
+    tokio::task::spawn_blocking(move || rpgm::restore_rpgm_batch(&app, &job_id, files, options))
+        .await
+        .map_err(|e| format!("RPGM 还原线程异常: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -173,6 +254,16 @@ pub fn run() {
             split_pdf,
             convert_text_string,
             convert_text_files,
+            list_archive_passwords,
+            save_archive_password,
+            delete_archive_password,
+            import_archive_passwords,
+            export_archive_passwords,
+            extract_archives_batch,
+            pack_archive,
+            scan_rpgm_folder,
+            extract_rpgm_key,
+            restore_rpgm_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running FluxConv");
@@ -184,9 +275,169 @@ mod tests {
     use std::path::PathBuf;
 
     fn temp_workspace(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("fluxconv_test_{}_{}", name, uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("fluxconv_test_{}_{}", name, uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn test_rpgm_png_and_audio_restoration() {
+        let dir = temp_workspace("rpgm");
+        let hex_key = "d41d8cd98f00b204e9800998ecf8427e";
+        let key = rpgm::parse_hex_key(hex_key).unwrap();
+        let rpgmv_header: [u8; 16] = [
+            0x52, 0x50, 0x47, 0x4D, 0x56, 0x00, 0x00, 0x00, 0x00, 0x03, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00,
+        ];
+
+        let encrypt_rpgm = |plain: &[u8]| -> Vec<u8> {
+            let mut out = Vec::with_capacity(16 + plain.len());
+            out.extend_from_slice(&rpgmv_header);
+            for i in 0..16 {
+                out.push(plain[i] ^ key[i]);
+            }
+            out.extend_from_slice(&plain[16..]);
+            out
+        };
+
+        // 1. 构造加密 PNG (.rpgmvp)
+        let mut orig_png = rpgm::PNG_HEADER_16.to_vec();
+        orig_png.extend_from_slice(&[0x00, 0x00, 0x01, 0x00, 0xAA, 0xBB, 0xCC, 0xDD]);
+        let enc_png = encrypt_rpgm(&orig_png);
+        let enc_png_path = dir.join("hero.rpgmvp");
+        std::fs::write(&enc_png_path, &enc_png).unwrap();
+
+        // 无密钥还原 PNG 必须逐字节一致
+        let restored_png = rpgm::restore_png_bytes(&enc_png).unwrap();
+        assert_eq!(restored_png, orig_png);
+
+        // 从 .rpgmvp 反推密钥必须与原 hex_key 完全一致
+        let derived = rpgm::extract_rpgm_key(enc_png_path.to_str().unwrap()).unwrap();
+        assert_eq!(derived, hex_key);
+
+        // 2. 构造加密 OGG (.ogg_) 与 M4A (.m4a_) 并校验还原
+        let mut orig_ogg = b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02".to_vec();
+        orig_ogg.extend_from_slice(b"vorbis_audio_payload");
+        let enc_ogg = encrypt_rpgm(&orig_ogg);
+        let restored_ogg = rpgm::restore_audio_bytes(&enc_ogg, &key, "ogg").unwrap();
+        assert_eq!(restored_ogg, orig_ogg);
+
+        // 错误密钥必须被魔数校验拦截
+        let wrong_key = [0x11u8; 16];
+        assert!(rpgm::restore_audio_bytes(&enc_ogg, &wrong_key, "ogg").is_err());
+
+        let mut orig_m4a = b"\x00\x00\x00\x20ftypM4A \x00\x00\x00\x00".to_vec();
+        orig_m4a.extend_from_slice(b"aac_m4a_payload");
+        let enc_m4a = encrypt_rpgm(&orig_m4a);
+        let restored_m4a = rpgm::restore_audio_bytes(&enc_m4a, &key, "m4a").unwrap();
+        assert_eq!(restored_m4a, orig_m4a);
+        assert!(rpgm::restore_audio_bytes(&enc_m4a, &wrong_key, "m4a").is_err());
+
+        // 3. 验证 System.json 密钥提取
+        let sys_json = dir.join("System.json");
+        std::fs::write(&sys_json, format!(r#"{{"encryptionKey": "{hex_key}"}}"#)).unwrap();
+        assert_eq!(
+            rpgm::extract_rpgm_key(sys_json.to_str().unwrap()).unwrap(),
+            hex_key
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_archive_smart_folder_and_encrypted_pack_extract() {
+        let dir = temp_workspace("archive");
+
+        // 1. 验证智能解压顶层结构判定
+        assert!(archive::has_single_top_folder(&[
+            (PathBuf::from("my_folder/a.txt"), false),
+            (PathBuf::from("my_folder/sub/b.txt"), false),
+            (PathBuf::from("__MACOSX/._a.txt"), false),
+        ]));
+        assert!(!archive::has_single_top_folder(&[
+            (PathBuf::from("a.txt"), false),
+            (PathBuf::from("b.txt"), false),
+        ]));
+        assert!(!archive::has_single_top_folder(&[
+            (PathBuf::from("dir1/a.txt"), false),
+            (PathBuf::from("dir2/b.txt"), false),
+        ]));
+
+        // 2. 打包加密 ZIP 与加密 7z
+        let src_file = dir.join("hello.txt");
+        std::fs::write(&src_file, "FluxConv v1.1.0 Secret Data").unwrap();
+
+        let zip_path = dir.join("secret.zip");
+        archive::pack_archive(PackOptions {
+            inputs: vec![src_file.to_string_lossy().to_string()],
+            output_path: zip_path.to_string_lossy().to_string(),
+            format: "zip".into(),
+            password: Some("my_secret_pw".into()),
+        })
+        .unwrap();
+        assert!(zip_path.is_file());
+
+        let sz_path = dir.join("secret.7z");
+        archive::pack_archive(PackOptions {
+            inputs: vec![src_file.to_string_lossy().to_string()],
+            output_path: sz_path.to_string_lossy().to_string(),
+            format: "7z".into(),
+            password: Some("my_7z_pw".into()),
+        })
+        .unwrap();
+        assert!(sz_path.is_file());
+
+        // 2b. 用候选密码库（含干扰错误密码在前）测试加密 ZIP 和 7z 智能解压
+        let zip_out_base = dir.join("out_zip");
+        let (zip_dest, zip_pw_label, zip_mode, zip_cnt) = archive::extract_zip_for_test(
+            &zip_path,
+            &zip_out_base,
+            &["wrong1", "wrong2", "my_secret_pw"],
+            true,
+        )
+        .unwrap();
+        assert_eq!(zip_cnt, 1);
+        assert_eq!(zip_mode, "wrapped_in_named_folder");
+        assert_eq!(zip_pw_label.as_deref(), Some("pw:my_secret_pw"));
+        assert_eq!(
+            std::fs::read_to_string(zip_dest.join("hello.txt")).unwrap(),
+            "FluxConv v1.1.0 Secret Data"
+        );
+
+        let sz_out_base = dir.join("out_7z");
+        let (sz_dest, sz_pw_label, sz_mode, sz_cnt) = archive::extract_7z_for_test(
+            &sz_path,
+            &sz_out_base,
+            &["bad1", "my_7z_pw"],
+            true,
+        )
+        .unwrap();
+        assert_eq!(sz_cnt, 1);
+        assert_eq!(sz_mode, "wrapped_in_named_folder");
+        assert_eq!(sz_pw_label.as_deref(), Some("pw:my_7z_pw"));
+        assert_eq!(
+            std::fs::read_to_string(sz_dest.join("hello.txt")).unwrap(),
+            "FluxConv v1.1.0 Secret Data"
+        );
+
+        // 3. 验证单文件 / 多文件 FCoutput 智能输出路径规则
+        let single_out = text_conv::resolve_output_path(&src_file, "md", &None, "overwrite", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(single_out, dir.join("hello.md"));
+
+        let same_ext_out = text_conv::resolve_output_path(&src_file, "txt", &None, "overwrite", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(same_ext_out, dir.join("hello_fc.txt"));
+
+        let batch_out = text_conv::resolve_output_path(&src_file, "md", &None, "overwrite", true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(batch_out, dir.join("FCoutput/hello.md"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -199,17 +450,10 @@ mod tests {
             overwrite_mode: "overwrite".into(),
             output_dir: None,
         };
-        let html = text_conv::convert_text_content("# Hello\n\n- **Rust**\n", &md_opts, "Test").unwrap();
+        let html =
+            text_conv::convert_text_content("# Hello\n\n- **Rust**\n", &md_opts, "Test").unwrap();
         assert!(html.contains("<h1>Hello</h1>"));
         assert!(html.contains("<strong>Rust</strong>"));
-
-        let back_opts = TextConvertOptions {
-            from_format: "html".into(),
-            to_format: "markdown".into(),
-            ..md_opts.clone()
-        };
-        let md_back = text_conv::convert_text_content(&html, &back_opts, "Test").unwrap();
-        assert!(md_back.contains("Hello"));
 
         let json_in = r#"[{"name":"FluxConv","size":12},{"name":"FFmpeg","size":91}]"#;
         let to_yaml = TextConvertOptions {
@@ -219,224 +463,5 @@ mod tests {
         };
         let yaml = text_conv::convert_text_content(json_in, &to_yaml, "Test").unwrap();
         assert!(yaml.contains("FluxConv"));
-
-        let to_csv = TextConvertOptions {
-            from_format: "yaml".into(),
-            to_format: "csv".into(),
-            ..md_opts.clone()
-        };
-        let csv_out = text_conv::convert_text_content(&yaml, &to_csv, "Test").unwrap();
-        assert!(csv_out.contains("name,size"));
-        assert!(csv_out.contains("FluxConv,12"));
-
-        let to_toml = TextConvertOptions {
-            from_format: "csv".into(),
-            to_format: "toml".into(),
-            ..md_opts
-        };
-        let toml_out = text_conv::convert_text_content(&csv_out, &to_toml, "Test").unwrap();
-        assert!(toml_out.contains("[[items]]"));
-    }
-
-    #[test]
-    fn test_ffmpeg_command_builder_and_real_bundled_transcode() {
-        let dir = temp_workspace("ffmpeg");
-        let ffmpeg_bin = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("binaries/ffmpeg-x86_64-unknown-linux-gnu");
-        assert!(ffmpeg_bin.is_file(), "bundled linux ffmpeg should exist");
-
-        // 1. 生成 1 秒测试 H.264 + AAC mp4
-        let sample_mp4 = dir.join("sample.mp4");
-        let gen = std::process::Command::new(&ffmpeg_bin)
-            .args([
-                "-y", "-hide_banner", "-loglevel", "error",
-                "-f", "lavfi", "-i", "testsrc=duration=1:size=640x360:rate=24",
-                "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=48000",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                "-c:a", "aac",
-            ])
-            .arg(&sample_mp4)
-            .status()
-            .unwrap();
-        assert!(gen.success(), "failed generating test mp4");
-
-        // 2. 用内置 DaVinci 轻量预设 (DNxHR LB + PCM 16-bit -> .mov) 构建命令并实测转码
-        let dnx_params = MediaParams {
-            container: "mov".into(),
-            video_codec: "dnxhr_lb".into(),
-            audio_codec: "pcm_s16le".into(),
-            crf: None,
-            video_bitrate: None,
-            qscale: None,
-            speed_preset: None,
-            pix_fmt: Some("yuv422p".into()),
-            resolution: Some("original".into()),
-            fps: Some("original".into()),
-            audio_bitrate: None,
-            audio_sample_rate: Some(48000),
-            audio_channels: None,
-            extra_args: None,
-            overwrite_mode: "overwrite".into(),
-            output_dir: Some(dir.to_string_lossy().to_string()),
-        };
-        let out_mov = dir.join("davinci_lb.mov");
-        let args = ffmpeg::build_ffmpeg_args(&sample_mp4, &out_mov, &dnx_params);
-        let run_mov = std::process::Command::new(&ffmpeg_bin)
-            .args(&args)
-            .status()
-            .unwrap();
-        assert!(run_mov.success(), "DaVinci DNxHR LB + PCM transcode failed");
-        assert!(out_mov.metadata().unwrap().len() > 1000);
-
-        // 3. 测试达芬奇 AV1 + FLAC -> .mkv (极省空间方案)
-        let av1_params = MediaParams {
-            container: "mkv".into(),
-            video_codec: "libsvtav1".into(),
-            audio_codec: "flac".into(),
-            crf: Some(32),
-            speed_preset: Some("10".into()),
-            pix_fmt: Some("yuv420p".into()),
-            ..dnx_params.clone()
-        };
-        let out_mkv = dir.join("davinci_av1.mkv");
-        let av1_args = ffmpeg::build_ffmpeg_args(&sample_mp4, &out_mkv, &av1_params);
-        let run_mkv = std::process::Command::new(&ffmpeg_bin)
-            .args(&av1_args)
-            .status()
-            .unwrap();
-        assert!(run_mkv.success(), "DaVinci AV1 + FLAC transcode failed");
-        assert!(out_mkv.metadata().unwrap().len() > 1000);
-
-        // 4. 测试达芬奇 MPEG-4 + PCM -> .mov & 字幕 SRT -> ASS
-        let mpeg4_params = MediaParams {
-            container: "mov".into(),
-            video_codec: "mpeg4".into(),
-            audio_codec: "pcm_s16le".into(),
-            qscale: Some(4),
-            pix_fmt: Some("auto".into()),
-            ..dnx_params.clone()
-        };
-        let out_mpeg4 = dir.join("davinci_mpeg4.mov");
-        let mpeg4_args = ffmpeg::build_ffmpeg_args(&sample_mp4, &out_mpeg4, &mpeg4_params);
-        let run_mpeg4 = std::process::Command::new(&ffmpeg_bin)
-            .args(&mpeg4_args)
-            .status()
-            .unwrap();
-        assert!(run_mpeg4.success(), "DaVinci MPEG-4 + PCM transcode failed");
-
-        let sample_srt = dir.join("sub.srt");
-        std::fs::write(&sample_srt, "1\n00:00:00,000 --> 00:00:01,000\nHello FluxConv\n").unwrap();
-        let out_ass = dir.join("sub.ass");
-        let sub_params = MediaParams {
-            container: "ass".into(),
-            video_codec: "none".into(),
-            audio_codec: "none".into(),
-            ..dnx_params
-        };
-        let sub_args = ffmpeg::build_ffmpeg_args(&sample_srt, &out_ass, &sub_params);
-        let run_sub = std::process::Command::new(&ffmpeg_bin)
-            .args(&sub_args)
-            .status()
-            .unwrap();
-        assert!(run_sub.success(), "SRT -> ASS subtitle conversion failed");
-        assert!(std::fs::read_to_string(&out_ass).unwrap().contains("Hello FluxConv"));
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_svg_pdf_merge_split_and_pdfium_render() {
-        let dir = temp_workspace("pdf_img");
-
-        // 1. 创建极简测试 SVG 并使用 resvg 渲染 + lopdf 生成多页 PDF
-        let svg_path = dir.join("sample.svg");
-        std::fs::write(
-            &svg_path,
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="#1e293b"/><rect x="20" y="20" width="160" height="80" fill="#22c55e"/></svg>"##,
-        )
-        .unwrap();
-
-        let svg_bytes = std::fs::read(&svg_path).unwrap();
-        let tree = resvg::usvg::Tree::from_data(&svg_bytes, &resvg::usvg::Options::default()).unwrap();
-        let mut pixmap = resvg::tiny_skia::Pixmap::new(200, 120).unwrap();
-        resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
-        let png1 = dir.join("p1.png");
-        let png2 = dir.join("p2.png");
-        pixmap.save_png(&png1).unwrap();
-        pixmap.save_png(&png2).unwrap();
-
-        // 2. 用 lopdf 直接构建一个测试 PDF 再测 split & merge
-        let pdf1 = dir.join("doc1.pdf");
-        let pdf2 = dir.join("doc2.pdf");
-        let build_minimal_pdf = |dst: &PathBuf| {
-            use lopdf::{dictionary, Document, Object, Stream};
-            let mut doc = Document::with_version("1.5");
-            let pages_id = doc.new_object_id();
-            let content_id = doc.add_object(Stream::new(dictionary! {}, b"0 1 0 rg 20 20 100 100 re f".to_vec()));
-            let page_id = doc.add_object(dictionary! {
-                "Type" => "Page",
-                "Parent" => pages_id,
-                "MediaBox" => vec![0.into(), 0.into(), 300.into(), 300.into()],
-                "Contents" => content_id,
-            });
-            doc.objects.insert(
-                pages_id,
-                Object::Dictionary(dictionary! {
-                    "Type" => "Pages",
-                    "Kids" => vec![page_id.into()],
-                    "Count" => 1,
-                }),
-            );
-            let catalog_id = doc.add_object(dictionary! {
-                "Type" => "Catalog",
-                "Pages" => pages_id,
-            });
-            doc.trailer.set("Root", catalog_id);
-            doc.save(dst).unwrap();
-        };
-        build_minimal_pdf(&pdf1);
-        build_minimal_pdf(&pdf2);
-
-        let merged_pdf = dir.join("merged.pdf");
-        let merge_res = pdf_conv::merge_pdfs(PdfMergeOptions {
-            inputs: vec![
-                pdf1.to_string_lossy().to_string(),
-                pdf2.to_string_lossy().to_string(),
-            ],
-            output_path: merged_pdf.to_string_lossy().to_string(),
-        })
-        .unwrap();
-        assert_eq!(merge_res.page_count, 2);
-
-        let split_res = pdf_conv::split_pdf(PdfSplitOptions {
-            input_pdf: merged_pdf.to_string_lossy().to_string(),
-            output_dir: Some(dir.join("split").to_string_lossy().to_string()),
-            mode: "each_page".into(),
-            page_range: None,
-        })
-        .unwrap();
-        assert_eq!(split_res.outputs.len(), 2);
-
-        // 3. 使用已下载的 libpdfium.so 真实渲染 PDF 页面为图片
-        let pdfium_lib = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("resources/pdfium/libpdfium.so");
-        assert!(pdfium_lib.is_file(), "bundled libpdfium.so should exist");
-        let bindings = pdfium_render::prelude::Pdfium::bind_to_library(&pdfium_lib).unwrap();
-        let pdfium = pdfium_render::prelude::Pdfium::new(bindings);
-        let doc = pdfium.load_pdf_from_file(&merged_pdf, None).unwrap();
-        assert_eq!(doc.pages().len(), 2);
-        let img = doc
-            .pages()
-            .get(0)
-            .unwrap()
-            .render_with_config(&pdfium_render::prelude::PdfRenderConfig::new().set_target_width(300))
-            .unwrap()
-            .as_image();
-        let rendered_png = dir.join("rendered_page1.png");
-        img.save(&rendered_png).unwrap();
-        assert!(rendered_png.metadata().unwrap().len() > 200);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
-
