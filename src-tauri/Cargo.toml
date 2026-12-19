@@ -1,6 +1,6 @@
 [package]
 name = "fluxconv"
-version = "0.1.0"
+version = "1.0.0"
 description = "Lightweight cross-platform media, image, PDF & text converter"
 authors = ["FluxConv Contributors"]
 license = "GPL-3.0-only"
