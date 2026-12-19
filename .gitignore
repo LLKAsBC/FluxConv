@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Large prebuilt third-party binaries (fetched via scripts/fetch-binaries.mjs or CI)
+src-tauri/binaries/ffmpeg*
+src-tauri/binaries/ffprobe*
+!src-tauri/binaries/.gitkeep
+src-tauri/resources/pdfium/*.so
+src-tauri/resources/pdfium/*.dll
+src-tauri/resources/pdfium/*.dylib
+!src-tauri/resources/pdfium/.gitkeep
+
+# Temporary / OS files
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*

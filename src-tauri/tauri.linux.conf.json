@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/ffmpeg"
+    ],
+    "resources": {
+      "resources/pdfium/libpdfium.so": "pdfium/libpdfium.so"
+    }
+  }
+}
